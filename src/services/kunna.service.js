@@ -23,11 +23,9 @@ module.exports = {
 */
 
 
-const KUNNA_URL = 'https://api.kunna.io/openapi/measurements/query/data';
+const KUNNA_URL = process.env.KUNNA_URL;
 const TOKEN = process.env.KUNNA_TOKEN;
-const ALIAS = '6339566';
-
-const DIA_MS = 24 * 60 * 60 * 1000;
+const ALIAS = process.env.KUNNA_ALIAS;
 
 // TODO 1 (parte A): Calcular el rango temporal.
 // Si son las 23:00 o más predecimos mañana, si no, hoy.
@@ -40,11 +38,16 @@ function getTimeRange() {
     }
     predictionDate.setHours(0, 0, 0, 0);
 
-    const timeEnd = new Date(predictionDate.getTime() - DIA_MS); // target date - 1
-    const timeStart = new Date(timeEnd.getTime() - 3 * DIA_MS);  // time_end - 3
+    // timeEnd es el final exclusivo del intervalo (coincide con predictionDate)
+    const timeEnd = new Date(predictionDate);
+
+    // timeStart = 3 días antes de timeEnd
+    const timeStart = new Date(timeEnd);
+    timeStart.setDate(timeStart.getDate() - 3);
 
     return { timeStart, timeEnd, predictionDate };
 }
+
 
 // TODO 1 (parte B): Obtener los datos desde KUNNA con fetch.
 async function fetchKunna(timeStart, timeEnd) {
@@ -59,11 +62,17 @@ async function fetchKunna(timeStart, timeEnd) {
                 start: timeStart.toISOString(),
                 end: timeEnd.toISOString()
             },
+            // Un registro por día: suma del consumo de 1440 minutos
+            aggregation: {
+                operations: 'sum',
+                interval_minutes: 1440,
+                group_by: 'device_id'
+            },
             filters: [
                 { field: 'magnitude', values: ['electricityfacility'] },
                 { field: 'device_id', values: [ALIAS] }
             ],
-            options: { limit: 4000 }
+            export_format: 'json'
         })
     });
 
@@ -82,8 +91,9 @@ function processMeasurements(data) {
         throw new Error('KUNNA_INVALID_RESULT');
     }
 
-    // Transformar los registros.
+    // Transformar los registros (conservamos el timestamp completo para MongoDB).
     const measurements = records.map(r => ({
+        timestamp: r.timestamp,
         date: r.timestamp.slice(0, 10),
         consumption: r.value
     }));
@@ -94,6 +104,11 @@ function processMeasurements(data) {
     // Validar que tenemos los tres días necesarios.
     if (measurements.length < 3) {
         throw new Error('KUNNA_NOT_ENOUGH_DATA');
+    }
+
+    // Validar que los consumos son números válidos.
+    if (measurements.slice(0, 3).some(m => !Number.isFinite(m.consumption))) {
+        throw new Error('KUNNA_INVALID_CONSUMPTION');
     }
 
     // Devolver las medidas procesadas (las 3 más recientes).
@@ -113,7 +128,8 @@ function buildFeatures(measurements, predictionDate) {
     ];
 }
 
-async function getFeatures() {
+
+async function acquireSample() {
     const timeRange = getTimeRange();
 
     // TODO 1: Obtener los datos desde KUNNA.
@@ -125,10 +141,24 @@ async function getFeatures() {
     // TODO 3: Construir el vector de siete features.
     const features = buildFeatures(measurements, timeRange.predictionDate);
 
-    // TODO 4: Devolver el vector.
-    return features;
+    // TODO 4: Devolver la muestra completa para persistirla.
+    return {
+        source: 'KUNNA',
+        deviceId: ALIAS,
+        magnitude: 'electricityfacility',
+        metric: 'kWh',
+        timeStart: timeRange.timeStart,
+        timeEnd: timeRange.timeEnd,
+        predictionDate: timeRange.predictionDate,
+        measurements: measurements.map(m => ({
+            timestamp: m.timestamp,
+            consumption: m.consumption
+        })),
+        features: features,
+        featureCount: features.length
+    };
 }
 
 module.exports = {
-    getFeatures
+    acquireSample
 };
