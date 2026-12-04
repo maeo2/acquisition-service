@@ -1,3 +1,4 @@
+
 const Sample = require('../models/sample.model');
 
 async function saveSample(sampleData) {
