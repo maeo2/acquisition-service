@@ -18,11 +18,8 @@ async function createSample(req, res) {
 
     try {
 
-        // Obtener las features
-        const features = await kunnaService.getFeatures();
-
-        // Almacenar la muestra
-        const sample = await sampleService.saveSample(features);
+        const sampleData = await kunnaService.acquireSample();
+        const sample = await sampleService.saveSample(sampleData);
 
         // Construir la respuesta según el contrato
         res.status(201).json({
@@ -38,6 +35,13 @@ async function createSample(req, res) {
             return res.status(501).json({
                 message: error.message
             });
+        }
+        if (error.name === 'TimeoutError') {
+            return res.status(504).json({ message: 'Gateway Timeout' });
+        }
+
+        if (error.message.startsWith('KUNNA_')) {
+            return res.status(502).json({ message: 'Bad Gateway' });
         }
 
         console.error(error);

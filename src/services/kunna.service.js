@@ -24,7 +24,7 @@ module.exports = {
 
 
 const KUNNA_URL = process.env.KUNNA_URL;
-const TOKEN = process.env.KUNNA_TOKEN;
+const TOKEN = process.env.TOKEN;
 const ALIAS = process.env.KUNNA_ALIAS;
 
 // TODO 1 (parte A): Calcular el rango temporal.
@@ -53,6 +53,7 @@ function getTimeRange() {
 async function fetchKunna(timeStart, timeEnd) {
     const response = await fetch(KUNNA_URL, {
         method: 'POST',
+        signal: AbortSignal.timeout(20000),
         headers: {
             'Content-Type': 'application/json',
             'x-token-open-api': TOKEN
